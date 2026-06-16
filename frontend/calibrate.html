@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>BadAnal — Court Calibration</title>
+  <meta name="description" content="Calibrate your court for accurate player position and distance tracking." />
+  <meta name="theme-color" content="#00e5a0" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+
+<!-- ── Navigation ──────────────────────────────────────────────────────────── -->
+<nav class="nav">
+  <a href="/" class="nav-logo">🏸 BadAnal</a>
+  <div class="nav-links">
+    <a href="/" class="btn btn-ghost" style="padding:0.5rem 0.85rem;font-size:0.85rem;">← Back</a>
+  </div>
+</nav>
+
+<main class="page">
+
+  <div>
+    <h1>Court Calibration</h1>
+    <p style="color:var(--text-muted);font-size:0.9rem;margin-top:0.35rem;">
+      Upload a photo taken from your recording position. Tap the 4 court corners and 2 net posts.
+    </p>
+  </div>
+
+  <!-- Step guide -->
+  <div class="flex col gap-1">
+    <div class="calib-step active" id="step0">
+      <div class="calib-step-num">1</div>
+      <div>
+        <div style="font-weight:600;font-size:0.9rem;">Top-Left corner</div>
+        <div style="font-size:0.8rem;color:var(--text-muted);">Far baseline, left sideline</div>
+      </div>
+    </div>
+    <div class="calib-step" id="step1">
+      <div class="calib-step-num">2</div>
+      <div>
+        <div style="font-weight:600;font-size:0.9rem;">Top-Right corner</div>
+        <div style="font-size:0.8rem;color:var(--text-muted);">Far baseline, right sideline</div>
+      </div>
+    </div>
+    <div class="calib-step" id="step2">
+      <div class="calib-step-num">3</div>
+      <div>
+        <div style="font-weight:600;font-size:0.9rem;">Bottom-Right corner</div>
+        <div style="font-size:0.8rem;color:var(--text-muted);">Near baseline, right sideline</div>
+      </div>
+    </div>
+    <div class="calib-step" id="step3">
+      <div class="calib-step-num">4</div>
+      <div>
+        <div style="font-weight:600;font-size:0.9rem;">Bottom-Left corner</div>
+        <div style="font-size:0.8rem;color:var(--text-muted);">Near baseline, left sideline</div>
+      </div>
+    </div>
+    <div class="calib-step" id="step4">
+      <div class="calib-step-num">5</div>
+      <div>
+        <div style="font-weight:600;font-size:0.9rem; color:var(--orange);">Left net post</div>
+        <div style="font-size:0.8rem;color:var(--text-muted);">Where the net meets the left post</div>
+      </div>
+    </div>
+    <div class="calib-step" id="step5">
+      <div class="calib-step-num">6</div>
+      <div>
+        <div style="font-weight:600;font-size:0.9rem;color:var(--orange);">Right net post</div>
+        <div style="font-size:0.8rem;color:var(--text-muted);">Where the net meets the right post</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Status message -->
+  <div id="calibStatus" class="badge badge-muted" style="align-self:flex-start;">
+    Upload a court photo to begin
+  </div>
+
+  <!-- Canvas -->
+  <div style="position:relative;">
+    <canvas id="calibCanvas" style="background:#111;border-radius:var(--radius);width:100%;"></canvas>
+  </div>
+
+  <!-- Action buttons -->
+  <div class="flex gap-1">
+    <input type="file" id="fileInput" accept="image/*" style="display:none;" />
+    <button class="btn btn-ghost" id="uploadImageBtn" style="flex:1;">
+      📷 Upload Photo
+    </button>
+    <button class="btn btn-ghost" id="undoBtn" style="flex:0 0 auto;">
+      ↩ Undo
+    </button>
+  </div>
+
+  <button class="btn btn-primary" id="saveBtn" disabled style="width:100%;font-size:1rem;">
+    💾 Save Calibration
+  </button>
+
+  <!-- Reset -->
+  <div class="sep"></div>
+  <button
+    class="btn btn-ghost"
+    id="resetBtn"
+    style="color:var(--red);border-color:rgba(255,51,102,0.3);"
+    onclick="fetch('/api/calibration',{method:'DELETE'}).then(()=>{location.reload()});">
+    🗑 Reset Calibration
+  </button>
+
+</main>
+
+<script type="module" src="/js/calibrate.js"></script>
+
+</body>
+</html>

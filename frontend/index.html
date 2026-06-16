@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>BadAnal — Live Badminton Analytics</title>
+  <meta name="description" content="Real-time badminton performance analysis: skeleton overlay, shuttle speed, shot classification on your phone." />
+  <meta name="theme-color" content="#00e5a0" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+
+<!-- ── Navigation ──────────────────────────────────────────────────────────── -->
+<nav class="nav">
+  <a href="/" class="nav-logo">🏸 BadAnal</a>
+  <div class="nav-links">
+    <span class="status-dot" id="connDot"></span>
+    <a href="/calibrate.html" class="btn btn-ghost" style="padding:0.5rem 0.85rem;font-size:0.85rem;" id="calibBtn">⚙ Calibrate</a>
+    <a href="/review.html"    class="btn btn-ghost" style="padding:0.5rem 0.85rem;font-size:0.85rem;">📊 Review</a>
+  </div>
+</nav>
+
+<!-- ── Main ─────────────────────────────────────────────────────────────────── -->
+<main class="page">
+
+  <!-- Video feed -->
+  <div class="video-wrapper card" style="padding:0; overflow:hidden;">
+    <!-- Placeholder (shown when not streaming) -->
+    <div class="video-placeholder" id="videoPlaceholder">
+      <span class="icon">📷</span>
+      <span style="font-weight:600;">Camera not started</span>
+      <span style="font-size:0.85rem;color:var(--text-dim);">Tap Start to begin analysis</span>
+    </div>
+
+    <!-- Annotated frames from backend -->
+    <img
+      id="frameDisplay"
+      class="hidden"
+      alt="Live annotated feed"
+      style="width:100%;display:none;"
+    />
+
+    <!-- Shot flash overlay -->
+    <div class="shot-flash" id="shotFlash"></div>
+  </div>
+
+  <!-- Controls -->
+  <div class="flex gap-1" style="align-items:stretch;">
+    <button class="btn btn-primary" id="startBtn" style="flex:1;font-size:1rem;">
+      ▶ Start Session
+    </button>
+    <button class="btn btn-danger" id="stopBtn" style="flex:1;font-size:1rem;" disabled>
+      ■ Stop
+    </button>
+  </div>
+
+  <!-- Rally bar -->
+  <div class="rally-bar">
+    <div class="flex gap-1" style="align-items:center;">
+      <span class="status-dot" id="recordDot"></span>
+      <span class="label">Rally</span>
+    </div>
+    <span class="rally-time" id="hudRally">00:00</span>
+    <div class="flex gap-1" style="align-items:center;gap:0.75rem;">
+      <span class="label">Pose</span>
+      <span id="hudPose" style="color:var(--accent);">—</span>
+      <span class="label" style="margin-left:0.5rem;">🏸</span>
+      <span id="hudShuttle" style="color:var(--accent);">—</span>
+    </div>
+  </div>
+
+  <!-- HUD panels -->
+  <div class="hud-grid">
+
+    <!-- Speed -->
+    <div class="hud-panel" id="speedPanel">
+      <span class="label">🚀 Speed</span>
+      <span class="hud-value orange" id="hudSpeed">—</span>
+      <span class="label" style="margin-top:0.1rem;">km/h</span>
+    </div>
+
+    <!-- Shot type -->
+    <div class="hud-panel">
+      <span class="label">🎯 Last shot</span>
+      <span class="hud-value" id="hudShotEmoji" style="font-size:1.8rem;line-height:1.2;">🏸</span>
+      <span id="hudShot" style="font-weight:600;font-size:0.95rem;color:var(--text);">—</span>
+    </div>
+
+    <!-- Distance -->
+    <div class="hud-panel" style="grid-column: 1 / -1;">
+      <span class="label">🏃 Distance covered</span>
+      <span class="hud-value" id="hudDistance" style="font-size:1.8rem;">—</span>
+    </div>
+
+  </div>
+
+  <!-- Calibration notice -->
+  <div class="card" id="calibNotice" style="display:none;">
+    <div class="flex between">
+      <div>
+        <div style="font-weight:600;margin-bottom:0.25rem;">⚙ Court not calibrated</div>
+        <div style="font-size:0.85rem;color:var(--text-muted);">Calibrate once for accurate distance and court position.</div>
+      </div>
+      <a href="/calibrate.html" class="btn btn-ghost" style="margin-left:1rem;white-space:nowrap;">Calibrate</a>
+    </div>
+  </div>
+
+</main>
+
+<!-- ── Connection banner ─────────────────────────────────────────────────────── -->
+<div class="conn-banner hidden" id="connBanner">
+  <span class="status-dot" id="connDot2"></span>
+  <span id="connText">Connecting…</span>
+</div>
+
+<!-- Style fixes for hidden elements -->
+<style>
+  .hidden { display: none !important; }
+  #frameDisplay:not(.hidden) { display: block !important; }
+</style>
+
+<!-- Chart.js for review page (not needed here, loaded lazily) -->
+<script type="module" src="/js/hud.js"></script>
+
+<!-- PWA service worker registration -->
+<script>
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  }
+  // Show calibration notice if not calibrated
+  fetch('/api/calibration/status')
+    .then(r => r.json())
+    .then(d => {
+      if (!d.calibrated) document.getElementById('calibNotice').style.display = 'block';
+    }).catch(() => {});
+</script>
+
+</body>
+</html>

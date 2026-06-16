@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>BadAnal — Post-Match Review</title>
+  <meta name="description" content="Post-match badminton analytics: shot breakdown, shuttle speed, court heatmap, and annotated video." />
+  <meta name="theme-color" content="#00e5a0" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="stylesheet" href="/css/style.css" />
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+</head>
+<body>
+
+<!-- ── Navigation ──────────────────────────────────────────────────────────── -->
+<nav class="nav">
+  <a href="/" class="nav-logo">🏸 BadAnal</a>
+  <div class="nav-links">
+    <a href="/" class="btn btn-ghost" style="padding:0.5rem 0.85rem;font-size:0.85rem;">← Live</a>
+  </div>
+</nav>
+
+<main class="page">
+
+  <h1>Post-Match Review</h1>
+
+  <!-- Session selector -->
+  <div class="card flex col gap-1">
+    <label class="label" for="sessionSelect">Select session</label>
+    <select id="sessionSelect">
+      <option disabled selected>Loading sessions…</option>
+    </select>
+    <button class="btn btn-primary" id="loadSessionBtn" disabled style="margin-top:0.25rem;">
+      📊 Load Stats
+    </button>
+  </div>
+
+  <!-- Dashboard (hidden until session loaded) -->
+  <div id="dashSection" class="hidden flex col gap-1" style="gap:1rem;">
+
+    <!-- Metric tiles -->
+    <div class="hud-grid" style="gap:0.75rem;">
+      <div class="hud-panel">
+        <span class="label">⚡ Max speed</span>
+        <span class="hud-value orange" id="mSpeed">—</span>
+      </div>
+      <div class="hud-panel">
+        <span class="label">🏃 Distance</span>
+        <span class="hud-value" id="mDistance">—</span>
+      </div>
+      <div class="hud-panel hud-panel-full">
+        <span class="label">📹 Frames analysed</span>
+        <span class="hud-value" id="mFrames" style="font-size:1.4rem;">—</span>
+      </div>
+    </div>
+
+    <!-- Shot breakdown -->
+    <div class="card flex col gap-1">
+      <h2 style="font-size:1rem;">🎯 Shot Breakdown</h2>
+      <div class="chart-wrapper">
+        <canvas id="shotChart"></canvas>
+      </div>
+    </div>
+
+    <!-- Speed distribution -->
+    <div class="card flex col gap-1">
+      <h2 style="font-size:1rem;">🚀 Shuttle Speed Distribution</h2>
+      <div class="chart-wrapper">
+        <canvas id="speedChart"></canvas>
+      </div>
+    </div>
+
+    <!-- Court heatmap -->
+    <div class="card flex col gap-1">
+      <h2 style="font-size:1rem;">🗺 Court Coverage Heatmap</h2>
+      <img
+        id="heatmapImg"
+        alt="Court heatmap"
+        style="width:100%;max-width:300px;margin:0 auto;display:block;border-radius:var(--radius-sm);"
+      />
+    </div>
+
+    <!-- Annotated video -->
+    <div class="card flex col gap-1 hidden" id="videoSection">
+      <h2 style="font-size:1rem;">🎬 Annotated Video</h2>
+      <video
+        id="annotatedVideo"
+        controls
+        playsinline
+        style="width:100%;border-radius:var(--radius-sm);background:#000;"
+      ></video>
+    </div>
+
+    <!-- Render MP4 -->
+    <div class="card flex col gap-1">
+      <h2 style="font-size:1rem;">🎬 Export Annotated Video</h2>
+      <p style="font-size:0.85rem;color:var(--text-muted);">
+        Render the skeleton overlay and shot labels into a downloadable MP4.
+      </p>
+      <div class="flex gap-1" style="align-items:center;flex-wrap:wrap;">
+        <button class="btn btn-ghost" id="renderBtn" style="flex:1;">
+          ⚙ Render MP4
+        </button>
+        <span id="renderStatus" class="badge badge-muted" style="flex:0 0 auto;"></span>
+      </div>
+    </div>
+
+  </div><!-- /dashSection -->
+
+</main>
+
+<style>
+  .hidden { display: none !important; }
+  #dashSection:not(.hidden) { display: flex !important; }
+</style>
+
+<!-- Chart.js globals for dark theme -->
+<script>
+  Chart.defaults.color = '#6b7f8e';
+  Chart.defaults.borderColor = 'rgba(255,255,255,0.06)';
+  Chart.defaults.font.family = 'Inter, system-ui, sans-serif';
+</script>
+
+<script type="module" src="/js/dashboard.js"></script>
+
+</body>
+</html>
