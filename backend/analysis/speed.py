@@ -12,7 +12,7 @@ from typing import Optional
 
 import numpy as np
 
-from .shuttle import ShuttleDetection
+from ..tracking.shuttle import ShuttleDetection
 
 
 @dataclass

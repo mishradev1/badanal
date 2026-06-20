@@ -26,6 +26,18 @@ class CameraCapture {
 
   async start() {
     try {
+      // mediaDevices is only available on secure origins (HTTPS or localhost).
+      // If the page is served over plain HTTP from a remote host, the browser
+      // will leave navigator.mediaDevices undefined entirely.
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        const isSecure = location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+        const msg = isSecure
+          ? 'Your browser does not support camera access (mediaDevices API unavailable).'
+          : 'Camera access requires a secure connection (HTTPS). ' +
+            'Please open this page via HTTPS or use localhost instead of an IP address.';
+        throw new DOMException(msg, 'NotSupportedError');
+      }
+
       const constraints = {
         video: {
           facingMode: { ideal: 'environment' }, // rear camera

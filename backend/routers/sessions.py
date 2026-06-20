@@ -4,15 +4,16 @@ Sessions API — list, get stats, trigger review render, serve annotated video.
 from __future__ import annotations
 
 import asyncio
+import logging
 from pathlib import Path
-from typing import Optional
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, Response
 
-from ..data.db import (
-    list_sessions, get_session, get_session_stats, end_session, frame_writer
-)
+from ..data.db import list_sessions, get_session, get_session_stats, end_session
+from ..analysis.movement import MovementAnalyser
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/sessions", tags=["sessions"])
 
@@ -35,11 +36,9 @@ async def get_session_detail(session_id: str) -> dict:
 
 @router.get("/{session_id}/stats")
 async def get_session_stats_endpoint(session_id: str) -> dict:
-    session = get_session(session_id)
-    if not session:
+    if not get_session(session_id):
         raise HTTPException(status_code=404, detail="Session not found")
-    stats = get_session_stats(session_id)
-    return {"session": session, "stats": stats}
+    return {"session": get_session(session_id), "stats": get_session_stats(session_id)}
 
 
 @router.post("/{session_id}/end")
@@ -50,39 +49,29 @@ async def end_session_endpoint(session_id: str) -> dict:
 
 @router.get("/{session_id}/heatmap")
 async def get_heatmap(session_id: str):
-    """Generate and return the court heatmap PNG for a session."""
     from ..data.db import get_connection
-    from ..analysis.movement import MovementAnalyser
 
-    conn = get_connection()
-    rows = conn.execute(
+    rows = get_connection().execute(
         "SELECT player_court_x, player_court_y FROM frames WHERE session_id = ?",
         (session_id,),
     ).fetchall()
-    conn.close()
+
+    if not rows:
+        raise HTTPException(status_code=404, detail="No position data for this session")
 
     analyser = MovementAnalyser()
     for row in rows:
         analyser.update(row["player_court_x"], row["player_court_y"])
 
-    png_bytes = analyser.heatmap_png()
-    return JSONResponse(
-        content={"error": "no positions"},
-        status_code=404,
-    ) if not rows else __import__("fastapi").responses.Response(
-        content=png_bytes, media_type="image/png"
-    )
+    return Response(content=analyser.heatmap_png(), media_type="image/png")
 
 
 @router.post("/{session_id}/render")
 async def render_video(session_id: str, background_tasks: BackgroundTasks) -> dict:
-    """Trigger background annotated MP4 render for a session."""
-    session = get_session(session_id)
-    if not session:
+    if not get_session(session_id):
         raise HTTPException(status_code=404, detail="Session not found")
 
     output_path = OUTPUT_DIR / f"{session_id}_annotated.mp4"
-
     background_tasks.add_task(_render_task, session_id, output_path)
     return {"status": "rendering", "output": str(output_path)}
 
@@ -99,7 +88,6 @@ async def serve_video(session_id: str):
 
 
 async def _render_task(session_id: str, output_path: Path) -> None:
-    """Stub for the background render job (review_render.py integration)."""
-    await asyncio.sleep(0)  # yield to event loop
-    print(f"[Render] Starting render for session {session_id} → {output_path}")
-    # Actual render is handled by review_render.py in a subprocess
+    await asyncio.sleep(0)
+    log.info("Render task started for session %s → %s", session_id, output_path)
+    # TODO: invoke ffmpeg subprocess to render annotated video frames

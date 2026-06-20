@@ -4,13 +4,12 @@ Court calibration API endpoints.
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
-from ..tracking.homography import CourtCalibrator
+from ..tracking.homography import CourtCalibrator, CALIB_PATH
 
 router = APIRouter(prefix="/api/calibration", tags=["calibration"])
 
-# Shared calibrator instance (injected via app state in main.py)
 _calibrator: CourtCalibrator = None  # type: ignore
 
 
@@ -20,8 +19,22 @@ def set_calibrator(cal: CourtCalibrator) -> None:
 
 
 class CalibrationRequest(BaseModel):
-    corner_pts: list[tuple[float, float]]  # 4 points TL,TR,BR,BL
-    net_pts: list[tuple[float, float]]     # 2 net post pixel positions
+    corner_pts: list[tuple[float, float]]
+    net_pts: list[tuple[float, float]]
+
+    @field_validator("corner_pts")
+    @classmethod
+    def validate_corners(cls, v: list) -> list:
+        if len(v) != 4:
+            raise ValueError("Exactly 4 corner points required (TL, TR, BR, BL)")
+        return v
+
+    @field_validator("net_pts")
+    @classmethod
+    def validate_net(cls, v: list) -> list:
+        if len(v) != 2:
+            raise ValueError("Exactly 2 net post points required")
+        return v
 
 
 class CalibrationStatus(BaseModel):
@@ -34,7 +47,7 @@ async def save_calibration(body: CalibrationRequest) -> dict:
     try:
         result = _calibrator.calibrate(body.corner_pts, body.net_pts)
         return {"status": "ok", **result}
-    except (ValueError, AssertionError) as e:
+    except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
 
@@ -48,9 +61,7 @@ async def calibration_status() -> CalibrationStatus:
 
 @router.delete("/")
 async def reset_calibration() -> dict:
-    from pathlib import Path
-    from ..tracking.homography import CALIB_PATH
     if CALIB_PATH.exists():
         CALIB_PATH.unlink()
-    _calibrator.__init__()
+    _calibrator.reset()
     return {"status": "cleared"}

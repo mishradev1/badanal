@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.egg-info/
+.venv/
+venv/
+dist/
+build/
+
+# Environment
+.env
+
+# Runtime data
+backend/data/sessions.db
+backend/data/sessions.db-shm
+backend/data/sessions.db-wal
+backend/data/calibration.json
+backend/data/output/
+data/
+
+# ML models (large binary assets — provide separately)
+models/pose_landmarker_full.task
+models/tracknet_weights/
+backend/models/shot_classifier.pkl
+
+# SSL / certbot
+certbot/
+nginx-ssl/
+
+# Docker
+.dockerignore
+
+# OS
+.DS_Store
+Thumbs.db

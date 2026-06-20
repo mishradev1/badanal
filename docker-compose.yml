@@ -4,18 +4,19 @@ services:
   app:
     build: .
     restart: unless-stopped
-    ports:
-      - "8000:8000"
-    volumes:
-      - ./data:/app/data               # Persistent sessions DB + videos
-      - ./models:/app/models           # TrackNetV2 weights
+    env_file: .env
     environment:
       - PYTHONUNBUFFERED=1
+    volumes:
+      - ./data:/app/data
+      - ./models:/app/models
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 30s
       timeout: 10s
       retries: 3
+    expose:
+      - "8000"
 
   nginx:
     image: nginx:1.25-alpine
@@ -28,14 +29,15 @@ services:
       - ./certbot/conf:/etc/letsencrypt:ro
       - ./certbot/www:/var/www/certbot:ro
     depends_on:
-      - app
+      app:
+        condition: service_healthy
 
-  # Uncomment to auto-renew Let's Encrypt certificates
+  # Uncomment after obtaining initial certificate via:
+  #   docker compose run --rm certbot certonly --webroot --webroot-path=/var/www/certbot \
+  #     --email ${SSL_EMAIL} --agree-tos --no-eff-email -d ${DOMAIN}
   # certbot:
   #   image: certbot/certbot
   #   volumes:
   #     - ./certbot/conf:/etc/letsencrypt
   #     - ./certbot/www:/var/www/certbot
-  #   command: certonly --webroot --webroot-path=/var/www/certbot
-  #            --email you@example.com --agree-tos --no-eff-email
-  #            -d yourdomain.com
+  #   entrypoint: /bin/sh -c "trap exit TERM; while :; do certbot renew; sleep 12h & wait $$!; done"

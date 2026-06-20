@@ -1,41 +1,99 @@
 """
-MediaPipe Pose wrapper.
+MediaPipe Pose wrapper — uses the modern mediapipe.tasks API (mediapipe >= 0.10).
 
-Extracts 33 body keypoints, computes joint angles, detects stroke events.
-Draws the skeleton overlay onto BGR frames.
+On first run, downloads the pose_landmarker.task model (~5 MB) from the
+Google MediaPipe CDN and caches it under models/.
 """
 from __future__ import annotations
 
 import json
-import math
+import logging
 import time
+import urllib.request
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Optional
 
 import cv2
 import mediapipe as mp
 import numpy as np
+from mediapipe.tasks.python.vision.pose_landmarker import (
+    PoseLandmark,
+    PoseLandmarker,
+    PoseLandmarkerOptions,
+)
+from mediapipe.tasks.python.core.base_options import BaseOptions
+from mediapipe.tasks.python.vision.core.vision_task_running_mode import (
+    VisionTaskRunningMode,
+)
+from mediapipe.tasks.python.components.containers.landmark import NormalizedLandmark
 
-# MediaPipe landmark indices
-_LM = mp.solutions.pose.PoseLandmark
+log = logging.getLogger(__name__)
+
+_MODEL_URL = (
+    "https://storage.googleapis.com/mediapipe-models/"
+    "pose_landmarker/pose_landmarker_full/float16/latest/"
+    "pose_landmarker_full.task"
+)
+_MODEL_PATH = Path(__file__).parent.parent.parent / "models" / "pose_landmarker_full.task"
+
+
+def _ensure_model() -> str:
+    if not _MODEL_PATH.exists():
+        _MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
+        log.info("Downloading pose model → %s", _MODEL_PATH)
+        urllib.request.urlretrieve(_MODEL_URL, str(_MODEL_PATH))
+        log.info("Pose model downloaded (%d KB)", _MODEL_PATH.stat().st_size // 1024)
+    return str(_MODEL_PATH)
+
+
+LM = PoseLandmark
+
 JOINT_MAP = {
-    "left_elbow":    (_LM.LEFT_SHOULDER,  _LM.LEFT_ELBOW,   _LM.LEFT_WRIST),
-    "right_elbow":   (_LM.RIGHT_SHOULDER, _LM.RIGHT_ELBOW,  _LM.RIGHT_WRIST),
-    "left_shoulder": (_LM.LEFT_ELBOW,     _LM.LEFT_SHOULDER, _LM.LEFT_HIP),
-    "right_shoulder":(_LM.RIGHT_ELBOW,    _LM.RIGHT_SHOULDER,_LM.RIGHT_HIP),
-    "left_hip":      (_LM.LEFT_SHOULDER,  _LM.LEFT_HIP,      _LM.LEFT_KNEE),
-    "right_hip":     (_LM.RIGHT_SHOULDER, _LM.RIGHT_HIP,     _LM.RIGHT_KNEE),
-    "left_knee":     (_LM.LEFT_HIP,       _LM.LEFT_KNEE,     _LM.LEFT_ANKLE),
-    "right_knee":    (_LM.RIGHT_HIP,      _LM.RIGHT_KNEE,    _LM.RIGHT_ANKLE),
+    "left_elbow":     (LM.LEFT_SHOULDER,  LM.LEFT_ELBOW,    LM.LEFT_WRIST),
+    "right_elbow":    (LM.RIGHT_SHOULDER, LM.RIGHT_ELBOW,   LM.RIGHT_WRIST),
+    "left_shoulder":  (LM.LEFT_ELBOW,     LM.LEFT_SHOULDER, LM.LEFT_HIP),
+    "right_shoulder": (LM.RIGHT_ELBOW,    LM.RIGHT_SHOULDER, LM.RIGHT_HIP),
+    "left_hip":       (LM.LEFT_SHOULDER,  LM.LEFT_HIP,      LM.LEFT_KNEE),
+    "right_hip":      (LM.RIGHT_SHOULDER, LM.RIGHT_HIP,     LM.RIGHT_KNEE),
+    "left_knee":      (LM.LEFT_HIP,       LM.LEFT_KNEE,     LM.LEFT_ANKLE),
+    "right_knee":     (LM.RIGHT_HIP,      LM.RIGHT_KNEE,    LM.RIGHT_ANKLE),
 }
+
+SKELETON_CONNECTIONS = [
+    (LM.LEFT_SHOULDER,  LM.RIGHT_SHOULDER),
+    (LM.LEFT_SHOULDER,  LM.LEFT_HIP),
+    (LM.RIGHT_SHOULDER, LM.RIGHT_HIP),
+    (LM.LEFT_HIP,       LM.RIGHT_HIP),
+    (LM.LEFT_SHOULDER,  LM.LEFT_ELBOW),
+    (LM.LEFT_ELBOW,     LM.LEFT_WRIST),
+    (LM.RIGHT_SHOULDER, LM.RIGHT_ELBOW),
+    (LM.RIGHT_ELBOW,    LM.RIGHT_WRIST),
+    (LM.LEFT_HIP,       LM.LEFT_KNEE),
+    (LM.LEFT_KNEE,      LM.LEFT_ANKLE),
+    (LM.RIGHT_HIP,      LM.RIGHT_KNEE),
+    (LM.RIGHT_KNEE,     LM.RIGHT_ANKLE),
+    (LM.LEFT_SHOULDER,  LM.LEFT_EAR),
+    (LM.RIGHT_SHOULDER, LM.RIGHT_EAR),
+]
+
+DRAW_LANDMARKS = [
+    LM.LEFT_WRIST, LM.RIGHT_WRIST,
+    LM.LEFT_ELBOW, LM.RIGHT_ELBOW,
+    LM.LEFT_SHOULDER, LM.RIGHT_SHOULDER,
+    LM.LEFT_HIP, LM.RIGHT_HIP,
+    LM.LEFT_KNEE, LM.RIGHT_KNEE,
+    LM.LEFT_ANKLE, LM.RIGHT_ANKLE,
+    LM.NOSE,
+]
 
 
 @dataclass
 class StrokeEvent:
     frame_num: int
     timestamp: float
-    side: str          # 'left' | 'right'
+    side: str
     wrist_velocity: float
     shoulder_angle: float
 
@@ -43,10 +101,10 @@ class StrokeEvent:
 @dataclass
 class PoseResult:
     detected: bool
-    landmarks_px: dict[str, tuple[int, int]]   # name → (x_px, y_px)
-    landmarks_norm: dict[str, tuple[float, float, float]]  # name → (x, y, z)
-    joint_angles: dict[str, float]              # joint name → degrees
-    wrist_velocity: dict[str, float]            # 'left'/'right' → px/frame
+    landmarks_px: dict[int, tuple[int, int]]
+    landmarks_norm: dict[int, tuple[float, float, float]]
+    joint_angles: dict[str, float]
+    wrist_velocity: dict[str, float]
     hip_midpoint_px: Optional[tuple[int, int]]
     hip_midpoint_norm: Optional[tuple[float, float]]
     keypoints_json: str
@@ -54,36 +112,37 @@ class PoseResult:
 
 
 def _angle(a: np.ndarray, b: np.ndarray, c: np.ndarray) -> float:
-    """Angle at vertex b (degrees)."""
-    ba = a - b
-    bc = c - b
-    denom = np.linalg.norm(ba) * np.linalg.norm(bc) + 1e-9
-    cos_val = np.dot(ba, bc) / denom
+    ba, bc = a - b, c - b
+    cos_val = np.dot(ba, bc) / (np.linalg.norm(ba) * np.linalg.norm(bc) + 1e-9)
     return float(np.degrees(np.arccos(np.clip(cos_val, -1.0, 1.0))))
 
 
+_EMPTY_RESULT = PoseResult(
+    detected=False,
+    landmarks_px={}, landmarks_norm={},
+    joint_angles={}, wrist_velocity={"left": 0.0, "right": 0.0},
+    hip_midpoint_px=None, hip_midpoint_norm=None,
+    keypoints_json="{}",
+)
+
+
 class PoseTracker:
-    WRIST_VELOCITY_THRESHOLD = 6.0   # px/frame
-    SHOULDER_ANGLE_THRESHOLD = 120.0  # degrees
-    STROKE_COOLDOWN = 0.4            # seconds between strokes
+    WRIST_VELOCITY_THRESHOLD = 6.0
+    SHOULDER_ANGLE_THRESHOLD = 110.0
+    STROKE_COOLDOWN = 0.4
 
-    def __init__(self, model_complexity: int = 1):
-        self._mp_pose = mp.solutions.pose.Pose(
-            static_image_mode=False,
-            model_complexity=model_complexity,
-            smooth_landmarks=True,
-            min_detection_confidence=0.5,
+    def __init__(self):
+        model_path = _ensure_model()
+        options = PoseLandmarkerOptions(
+            base_options=BaseOptions(model_asset_path=model_path),
+            running_mode=VisionTaskRunningMode.IMAGE,
+            num_poses=1,
+            min_pose_detection_confidence=0.5,
+            min_pose_presence_confidence=0.5,
             min_tracking_confidence=0.5,
+            output_segmentation_masks=False,
         )
-        self._drawing = mp.solutions.drawing_utils
-        self._drawing_spec_lm = mp.solutions.drawing_utils.DrawingSpec(
-            color=(0, 229, 160), thickness=2, circle_radius=3
-        )
-        self._drawing_spec_conn = mp.solutions.drawing_utils.DrawingSpec(
-            color=(255, 255, 255), thickness=2
-        )
-
-        # Velocity tracking (rolling 5-frame buffer per wrist)
+        self._landmarker = PoseLandmarker.create_from_options(options)
         self._wrist_history: dict[str, deque] = {
             "left": deque(maxlen=5),
             "right": deque(maxlen=5),
@@ -92,68 +151,45 @@ class PoseTracker:
         self._frame_num = 0
 
     def process(self, frame_bgr: np.ndarray) -> PoseResult:
-        h, w = frame_bgr.shape[:2]
-        rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
-        results = self._mp_pose.process(rgb)
-
         self._frame_num += 1
+        h, w = frame_bgr.shape[:2]
 
-        if not results.pose_landmarks:
-            return PoseResult(
-                detected=False,
-                landmarks_px={},
-                landmarks_norm={},
-                joint_angles={},
-                wrist_velocity={"left": 0.0, "right": 0.0},
-                hip_midpoint_px=None,
-                hip_midpoint_norm=None,
-                keypoints_json="{}",
-            )
+        rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+        mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+        detection = self._landmarker.detect(mp_image)
 
-        lms = results.pose_landmarks.landmark
+        if not detection.pose_landmarks:
+            return _EMPTY_RESULT
 
-        # ── Pixel & normalised coordinates ──────────────────────────────────
-        def px(lm_id) -> tuple[int, int]:
-            l = lms[lm_id]
-            return (int(l.x * w), int(l.y * h))
+        lms: list[NormalizedLandmark] = detection.pose_landmarks[0]
 
-        def norm(lm_id) -> tuple[float, float, float]:
-            l = lms[lm_id]
-            return (l.x, l.y, l.z)
+        landmarks_px   = {i: (int(l.x * w), int(l.y * h)) for i, l in enumerate(lms)}
+        landmarks_norm = {i: (l.x, l.y, l.z) for i, l in enumerate(lms)}
 
-        landmarks_px = {lm.name: px(lm.value) for lm in mp.solutions.pose.PoseLandmark}
-        landmarks_norm = {lm.name: norm(lm.value) for lm in mp.solutions.pose.PoseLandmark}
-
-        # ── Joint angles ────────────────────────────────────────────────────
         joint_angles: dict[str, float] = {}
-        for joint_name, (a_id, b_id, c_id) in JOINT_MAP.items():
-            a = np.array([lms[a_id].x * w, lms[a_id].y * h])
-            b = np.array([lms[b_id].x * w, lms[b_id].y * h])
-            c = np.array([lms[c_id].x * w, lms[c_id].y * h])
-            joint_angles[joint_name] = _angle(a, b, c)
+        for name, (a_id, b_id, c_id) in JOINT_MAP.items():
+            ai, bi, ci = a_id.value, b_id.value, c_id.value
+            a = np.array([lms[ai].x * w, lms[ai].y * h])
+            b = np.array([lms[bi].x * w, lms[bi].y * h])
+            c = np.array([lms[ci].x * w, lms[ci].y * h])
+            joint_angles[name] = _angle(a, b, c)
 
-        # ── Wrist velocity ───────────────────────────────────────────────────
         wrist_velocity = {"left": 0.0, "right": 0.0}
-        for side, lm_id in [("left", _LM.LEFT_WRIST), ("right", _LM.RIGHT_WRIST)]:
-            cur = np.array(px(lm_id), dtype=float)
-            history = self._wrist_history[side]
-            if history:
-                prev = history[-1]
-                vel = float(np.linalg.norm(cur - prev))
-                wrist_velocity[side] = vel
-            history.append(cur)
+        for side, lm_id in (("left", LM.LEFT_WRIST), ("right", LM.RIGHT_WRIST)):
+            cur = np.array(landmarks_px[lm_id.value], dtype=float)
+            hist = self._wrist_history[side]
+            if hist:
+                wrist_velocity[side] = float(np.linalg.norm(cur - hist[-1]))
+            hist.append(cur)
 
-        # ── Hip midpoint ────────────────────────────────────────────────────
-        lh = lms[_LM.LEFT_HIP]
-        rh = lms[_LM.RIGHT_HIP]
-        hip_px = (int((lh.x + rh.x) / 2 * w), int((lh.y + rh.y) / 2 * h))
+        lh, rh = lms[LM.LEFT_HIP.value], lms[LM.RIGHT_HIP.value]
+        hip_px   = (int((lh.x + rh.x) / 2 * w), int((lh.y + rh.y) / 2 * h))
         hip_norm = ((lh.x + rh.x) / 2, (lh.y + rh.y) / 2)
 
-        # ── Stroke detection ────────────────────────────────────────────────
         stroke_event = None
         now = time.time()
         if now - self._last_stroke_time > self.STROKE_COOLDOWN:
-            for side in ["right", "left"]:
+            for side in ("right", "left"):
                 vel = wrist_velocity[side]
                 sh_angle = joint_angles.get(f"{side}_shoulder", 0)
                 if vel > self.WRIST_VELOCITY_THRESHOLD and sh_angle > self.SHOULDER_ANGLE_THRESHOLD:
@@ -167,13 +203,13 @@ class PoseTracker:
                     self._last_stroke_time = now
                     break
 
-        # ── Serialise keypoints ──────────────────────────────────────────────
+        rw = LM.RIGHT_WRIST.value
         kp_data = {
-            name: {"x": v[0], "y": v[1], "z": v[2]}
-            for name, v in landmarks_norm.items()
+            str(i): {"x": round(n[0], 4), "y": round(n[1], 4), "z": round(n[2], 4)}
+            for i, n in landmarks_norm.items()
         }
         kp_data["_angles"] = {k: round(v, 2) for k, v in joint_angles.items()}
-        keypoints_json = json.dumps(kp_data)
+        kp_data["RIGHT_WRIST"] = {"y": round(lms[rw].y, 4)}
 
         return PoseResult(
             detected=True,
@@ -183,28 +219,30 @@ class PoseTracker:
             wrist_velocity=wrist_velocity,
             hip_midpoint_px=hip_px,
             hip_midpoint_norm=hip_norm,
-            keypoints_json=keypoints_json,
+            keypoints_json=json.dumps(kp_data),
             stroke_event=stroke_event,
         )
 
     def draw_skeleton(self, frame_bgr: np.ndarray, pose_result: PoseResult) -> np.ndarray:
-        """Draw skeleton onto frame and return it (modifies in-place)."""
         if not pose_result.detected:
             return frame_bgr
 
-        # Re-run MediaPipe to get the landmarks object for drawing utils
-        # (we cache the last result internally for efficiency)
-        rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
-        results = self._mp_pose.process(rgb)
-        if results.pose_landmarks:
-            self._drawing.draw_landmarks(
-                frame_bgr,
-                results.pose_landmarks,
-                mp.solutions.pose.POSE_CONNECTIONS,
-                self._drawing_spec_lm,
-                self._drawing_spec_conn,
-            )
+        lm_px = pose_result.landmarks_px
+        for a_lm, b_lm in SKELETON_CONNECTIONS:
+            ai, bi = a_lm.value, b_lm.value
+            if ai in lm_px and bi in lm_px:
+                cv2.line(frame_bgr, lm_px[ai], lm_px[bi], (200, 200, 200), 2, cv2.LINE_AA)
+
+        for lm_id in DRAW_LANDMARKS:
+            idx = lm_id.value
+            if idx in lm_px:
+                cv2.circle(frame_bgr, lm_px[idx], 5, (0, 229, 160), -1, cv2.LINE_AA)
+                cv2.circle(frame_bgr, lm_px[idx], 5, (255, 255, 255), 1, cv2.LINE_AA)
+
+        if pose_result.hip_midpoint_px:
+            cv2.circle(frame_bgr, pose_result.hip_midpoint_px, 7, (255, 200, 0), -1, cv2.LINE_AA)
+
         return frame_bgr
 
     def close(self) -> None:
-        self._mp_pose.close()
+        self._landmarker.close()

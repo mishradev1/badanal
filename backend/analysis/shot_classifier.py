@@ -12,10 +12,13 @@ from __future__ import annotations
 
 import enum
 import json
+import logging
 from pathlib import Path
 from typing import Optional
 
 import numpy as np
+
+log = logging.getLogger(__name__)
 
 MODEL_PATH = Path(__file__).parent.parent / "models" / "shot_classifier.pkl"
 
@@ -97,9 +100,9 @@ class ShotClassifier:
             try:
                 import joblib
                 self._model = joblib.load(str(MODEL_PATH))
-                print(f"[ShotClassifier] Loaded sklearn model from {MODEL_PATH}")
-            except Exception as e:
-                print(f"[ShotClassifier] Model load failed: {e}. Using rule engine only.")
+                log.info("ShotClassifier loaded sklearn model from %s", MODEL_PATH)
+            except Exception:
+                log.exception("ShotClassifier model load failed — using rule engine")
 
     def predict(
         self,
